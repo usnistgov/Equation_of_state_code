@@ -27,15 +27,6 @@ R = 8.314472
 deltav = 0.0001
 molwt = 0.03006904 # kg/mol
 
-def findz(pr,vr,tr):
-    c1 = 4872.2/(6.856886685*8.314472*305.322)
-    z = c1 * pr * (tr/vr)
-    return z
-
-#gpu_devices = tf.config.experimental.list_physical_devices('GPU')
-#for device in gpu_devices:
-#    tf.config.experimental.set_memory_growth(device, True)
-
 def _inference(img, model, device):
     batch_data = img
     batch_data = batch_data.reshape((1,2))
@@ -46,12 +37,8 @@ def _inference(img, model, device):
 
         jacobians = []
         for i in range(2):
-            # Create a mask matching the output shape
             grad_outputs = torch.zeros_like(sm)
-            # Isolate the i-th output component across the batch
             grad_outputs[:, i] = 1.0
-
-            # Calculate gradient for this specific component
             grad = torch.autograd.grad(
             outputs=sm,
             inputs=batch_data,
@@ -60,13 +47,10 @@ def _inference(img, model, device):
             create_graph=True
             )[0]
 
-            # Reshape from (batch, 2) to (batch, 1, 2)
             jacobians.append(grad.unsqueeze(1))
 
-        # 4. Combine into final shape: (batch, 2, 2)
         sm = sm.cpu()
         jacobian = torch.cat(jacobians, dim=1)
-        #print('jacob',jacobian)
 
     sm = sm.detach().numpy()
     sm = np.squeeze(sm)
@@ -82,54 +66,25 @@ def inference(saved_model_filepath, image_folder, output_folder, image_format, u
     if not os.path.exists(output_folder):
         os.mkdir(output_folder)
 
-    fname = '../python/lg_105_11s.csv' # pr,vr,tr,dadv,dadt,ur,daodt,wt
-    fname = '../python/lg_1.15s.csv' # pr,vr,tr,dadv,dadt,ur,daodt,wt
-    fname = '../python/testlg_1.15.csv' # pr,vr,tr,dadv,dadt,ur,daodt,wt
-    fname = '../python/pvtuw_1.0_test.csv' # pr,vr,tr,dadv,dadt,ur,daodt,wt
-    fname = '../python/pvtuw_1.0a.csv' # pr,vr,tr,dadv,dadt,ur,daodt,wt
-    fname = '../python/test_part3.csv' # pr,vr,tr,dadv,dadt,ur,daodt,wt
-    fname = '../python/test_1.45e.csv' # pr,vr,tr,dadv,dadt,ur,daodt,wt
-    fname = '../python/vl_1.0.csv' # pr,vr,tr,dadv,dadt,ur,daodt,wt
-    fname = '../python/vl_1.15.csv' # pr,vr,tr,dadv,dadt,ur,daodt,wt
     fname = '../python/test_1.18w.csv' # pr,vr,tr,dadv,dadt,ur,daodt,wt
-    fname = '../python/test_1.17.csv' # pr,vr,tr,dadv,dadt,ur,daodt,wt
-    fname = '../python/test_1.0w.csv' # pr,vr,tr,dadv,dadt,ur,daodt,wt
-    fname = '../python/trussler_2a.csv' # pr,vr,tr,dadv,dadt,ur,daodt,wt
 
     lines = [line.strip() for line in open(fname) if line.strip()]
     print('number of lines',len(lines))
     nlines = len(lines)
     num_in = nlines
     cc = 0
-
-    # read in the columns
-    #c1 = pcrit/(vcrit*R*tcrit)
     xdata = np.zeros(shape=(10,nlines))
     row = 0
     for line in range(0,nlines):
         l2 = lines[line].replace(',',' ')
         ss = l2.split()
         for j in range(0,9):
-            # pr, vr, tr, z, olddadv, dadv
             xdata[j,row] = np.float64(ss[j])
-        z = findz(xdata[0,row],xdata[1,row],xdata[2,row])
-        #if z < .995:
         row += 1
-    print('rows',row)
-    # zscore normalize
-    dmean = -7.99550058
-    dstd = 1.541023246
-
-    print('Loading saved model',saved_model_filepath)
-    print('  found files:')
 
     model = ResNet18(2)
     checkpoint = torch.load(saved_model_filepath)
-    #model.load_state_dict(torch.load(saved_model_filepath))
     model.load_state_dict(checkpoint['model_state'])
-    #alpha1 = checkpoint['alpha1']
-    #alpha2 = checkpoint['alpha2']
-    #model = torch.load(saved_model_filepath)
     model.eval()
 
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
@@ -139,8 +94,6 @@ def inference(saved_model_filepath, image_folder, output_folder, image_format, u
     vcrit = 6.856886685
     tcrit = 305.322
     R = .008314472
-    deltav = 0.001
-    #ofile = open('train_errors.csv','w')
     input = np.zeros(shape=(2))
     output = np.zeros(shape=(1))
     diffs = np.zeros(shape=(300000))
@@ -155,13 +108,8 @@ def inference(saved_model_filepath, image_folder, output_folder, image_format, u
     c1 = (vcrit*tcrit*R/pcrit)
     ofile = open('test.csv','w')
     cc = 0
-    dmean = -7.99550058
-    dstd = 1.541023246
-    #for i in range(0,row):
     for i in range(0,row):
         tr = xdata[2,i]
-        #if (tr < 0.8) or (tr > 0.85):
-        #    continue
         input[0] = xdata[1,i] # vr
         input[1] = xdata[2,i] # tr
         da, jacobian = _inference(input, model, device)
@@ -176,8 +124,6 @@ def inference(saved_model_filepath, image_folder, output_folder, image_format, u
         oldu = xdata[5,i]
         da0dt = xdata[6,i]
         vr = xdata[1,i]
-        if vr > 2.0:
-            continue
         tr = xdata[2,i]
         w2rt = xdata[7,i]
         da0dtt = xdata[8,i]
@@ -185,7 +131,6 @@ def inference(saved_model_filepath, image_folder, output_folder, image_format, u
         w2 = w2rt * R * treal/ molwt
         worig = np.sqrt(w2)
 
-        # calculate w2rt
         term1 = 1.0 + 2.0*vr*dadv + vr*vr*dadvv
         term2 = 1.0 + vr*dadv - vr*tr*dadvt
         term2 = term2*term2
@@ -196,10 +141,6 @@ def inference(saved_model_filepath, image_folder, output_folder, image_format, u
         percw[dcnt] = abs((w2rt-neww2)/w2rt)
         percw2[dcnt] = ((w2rt-neww2)/w2rt)
         perw[dcnt] = abs((worig-w)/worig)
-        if perw[dcnt] > 0.1:
-            print('w',w,worig,vr,tr)
-        #print('w2rt',w2rt,worig,neww2,w)
-        #print('w2',w2rt,neww2,term1,term2,term3,da0dtt,dadtt,percw[dcnt])
 
         oldp = xdata[0,i]
         newp = c1 * (vr/tr) * (1.0 + (vr*dadv))
@@ -209,31 +150,15 @@ def inference(saved_model_filepath, image_folder, output_folder, image_format, u
         newu = da0dt + tr*dadt
         percu[dcnt] = abs((oldu-newu)/oldu)
         percu2[dcnt] = ((oldu-newu)/oldu)
-        #print('oldu',oldu,da0dt,dadt)
         tt = str(oldp)+','+str(vr)+','+str(tr)+','+str(xdata[3,i])+','+str(xdata[4,i])+','+str(oldu)+','+str(da0dt)+','+str(w2rt)+','+str(da0dtt)+','+str(percp[dcnt])+','+str(percu[dcnt])+','+str(percw[dcnt])+'\n'
-        #print(tt)
-        #if (tr >= 0.9):
         ofile.write(tt)
-
-        # write out info for speed of sound calculation
-        #tt = str(vr)+','+str(tr)+','+str(w2rt)+','+str(dadv)+','+str(dadt)+','+str(dadvv)+','+str(dadvt)+','+str(da0dtt)+','+str(dadtt)+','+str(percw[dcnt])+'\n'
-        #wfile.write(tt)
-
-        #print('dadv',oldp,vr,tr,perc[dcnt],deriv2)
-            #if perc[dcnt] > 0.001:
-            #    print(tt)
         cc += 1
         dcnt += 1
     diffs = diffs[0:dcnt]
     percp = percp[0:dcnt]
-    print('mean diffsp',np.mean(percp),np.std(percp),np.mean(percp2))
     percu = percu[0:dcnt]
-    print('mean diffst',np.mean(percu),np.std(percu),np.mean(percu2))
     percw = percw[0:dcnt]
-    print('mean diffsw',np.mean(percw),np.std(percw),np.mean(percw2))
     perw = perw[0:dcnt]
-    print('mean diffsworig',np.mean(perw),np.std(perw))
-    print('good points',dcnt)
     ofile.close()
 
 def main():
