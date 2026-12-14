@@ -14,6 +14,8 @@ The repository contains the software for
 The repository contains one folder:
 - src folder: contains all Python scripts
 
+The repository also contains a pytorch base model for the ethane equation of state.
+
 ## Technical installation instructions, including operating  system or software dependencies
 
 To set up the environment and run the Python scripts, follow these steps:
